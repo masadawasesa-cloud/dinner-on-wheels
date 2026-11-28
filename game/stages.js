@@ -162,7 +162,7 @@ export const STAGES = [
       { x: 1240, y: 380, w: 300, h: 230, kind: 'oil' },
     ],
     ovens: [
-      { x: 700, y: 452, w: 88, h: 62, dir: 'right', blastLen: 190, period: 3.9, phase: 1.0 },
+      { x: 1450, y: 415, w: 88, h: 62, dir: 'left', blastLen: 170, period: 4.4, phase: 1.0 },
     ],
     knives: [
       { x1: 1240, y1: 282, x2: 1560, y2: 282, speed: 105, phase: 0.2 },
