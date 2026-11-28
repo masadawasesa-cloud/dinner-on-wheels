@@ -46,7 +46,7 @@ export function drawHUD(g, game) {
 
   // Score and time.
   g.fillStyle = PAL.cream; g.font = 'bold 17px Georgia, serif'; g.textAlign = 'right';
-  g.fillText('SCORE ' + game.score, VIEW_W - 330, 38);
+  g.fillText('SCORE ' + Math.round(game.score), VIEW_W - 330, 38);
   const t = game.runTime;
   const mm = String((t / 60) | 0).padStart(2, '0'), ss = String((t % 60) | 0).padStart(2, '0');
   g.font = '13px Georgia, serif'; g.fillStyle = 'rgba(246,234,210,0.8)';
@@ -187,7 +187,7 @@ export function drawEnd(g, game) {
     ['Crashes', String(game.stats.crashes)],
     ['Close calls', String(game.stats.closeCalls)],
     ['Dishes spilled', String(game.stats.spills)],
-    ['SCORE', String(game.score)],
+    ['SCORE', String(Math.round(game.score))],
   ];
   g.font = '17px Georgia, serif';
   rows.forEach(([k, v], i) => {
@@ -198,7 +198,7 @@ export function drawEnd(g, game) {
     g.fillText(v, VIEW_W / 2 + 240, y);
     g.font = '17px Georgia, serif';
   });
-  if (game.score >= game.best && game.score > 0) {
+  if (game.newBest) {
     g.fillStyle = PAL.straw; g.font = 'bold 15px Georgia, serif'; g.textAlign = 'center';
     g.fillText('★ A new personal best ★', VIEW_W / 2, 276 + rows.length * 30 + 12);
   }
