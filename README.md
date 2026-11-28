@@ -38,12 +38,16 @@ trips the farmer who is chasing you.
 
 ## Run it
 
-Open `game/index.html` in a desktop browser — it plays fully offline, no
-network requests, no libraries. Or serve the folder:
+Serve the folder with the bundled static server, then open it in a desktop
+browser (ES modules need an http(s) origin — a double-clicked `file://` page
+will not load them in Chrome):
 
 ```sh
 node serve.ts   # http://localhost:8080
 ```
+
+It plays fully offline from there: no network requests, no libraries, every
+asset is code-drawn or synthesized in the page.
 
 ## Hand-in
 
