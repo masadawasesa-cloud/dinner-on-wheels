@@ -42,6 +42,7 @@ export class Knife {
     Object.assign(this, def);
     this.len = Math.hypot(def.x2 - def.x1, def.y2 - def.y1);
     this.u = def.phase; // 0..1 along the track, ping-pong
+    this.swishT = 0;    // sound cooldown, driven by main.js
   }
   pos() {
     const t = this.u < 0.5 ? this.u * 2 : 2 - this.u * 2;
