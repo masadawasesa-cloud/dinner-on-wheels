@@ -46,7 +46,10 @@ export class Cart {
     // Steering: one axis, scaled by speed so a parked cart cannot spin in place.
     const spd = this.speed;
     const steerInput = (input.left ? -1 : 0) + (input.right ? 1 : 0);
-    const steerAuthority = clamp(spd / 120, 0, 1) * (this.onOil ? 0.55 : 1);
+    // A load near its limit makes the steering vague — the risk side of the
+    // speed-versus-stability bargain (the reward side is the spilled dish).
+    const loadDrag = 1 - 0.3 * clamp((this.wobble - 0.6) / 0.4, 0, 1);
+    const steerAuthority = clamp(spd / 120, 0, 1) * (this.onOil ? 0.55 : 1) * loadDrag;
     if (steerInput !== 0 && !this.airborne) {
       this.heading += steerInput * STEER_RATE * steerAuthority * dt;
       // Hard steering at speed is what shakes the dishes loose.
