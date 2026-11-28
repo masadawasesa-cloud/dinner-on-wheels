@@ -36,7 +36,7 @@ const game = {
   ovens: [], knives: [], doors: [],
   effects: new WorldEffects(),
   dishes: 2, lives: 3,
-  score: 0, best: 0, runTime: 0, stageTime: 0,
+  score: 0, best: 0, newBest: false, runTime: 0, stageTime: 0,
   stats: { crashes: 0, closeCalls: 0, spills: 0 },
   banner: null, introT: 0, clearT: 0,
   invulnT: 0, caughtBy: null, time: 0,
@@ -67,11 +67,14 @@ function loadStage(idx, keepRun = true) {
   game.stageTime = 0;
   game.invulnT = 0;
   game.introT = 2.6;
+  game.banner = null;      // no event may leak across a stage or a restart
+  nearGrabArmed = false;
   for (const p of stage.props) p.burst = false;
   if (!keepRun) {
     game.lives = 3; game.score = 0; game.runTime = 0;
     game.stats = { crashes: 0, closeCalls: 0, spills: 0 };
     game.caughtBy = null;
+    game.newBest = false;
   }
 }
 
@@ -83,6 +86,7 @@ function solidsFor(cart) {
     solids.push(p);
   }
   for (const d of game.doors) if (!d.open) solids.push(d);
+  for (const o of game.ovens) solids.push(o); // an oven is a solid appliance
   return solids;
 }
 
@@ -92,15 +96,23 @@ function startRun() {
   audio.init(); audio.click();
 }
 
+// Settle the personal best exactly once, whichever way the run ends.
+function finishRun() {
+  game.newBest = game.score > game.best && game.score > 0;
+  game.best = Math.max(game.best, game.score);
+}
+
 function hitTurkey(source) {
   if (game.invulnT > 0 || game.state !== 'play') return;
   game.lives -= 1;
   game.invulnT = 1.6;
   game.effects.puff(game.cart.x, game.cart.y, 'feather', 10);
   audio.crash();
+  audio.gobble(); // a startled turkey is a loud turkey
   if (game.lives <= 0) {
     game.caughtBy = source === 'crash' ? 'wreck' : source;
     game.state = 'caught';
+    finishRun();
     audio.caught();
   } else {
     setBanner(source === 'oven' ? 'SINGED!' : source === 'knife' ? 'SLICED!' : 'CRASH!', '#e05656', 1.1);
@@ -134,7 +146,7 @@ function update(dt) {
       if (game.stageIdx >= STAGES.length - 1) {
         game.score += Math.max(0, Math.round(600 - game.runTime * 1.5));
         game.state = 'escaped';
-        game.best = Math.max(game.best, game.score);
+        finishRun();
         audio.escaped();
       } else {
         loadStage(game.stageIdx + 1);
@@ -210,6 +222,12 @@ function update(dt) {
   }
   for (const k of game.knives) {
     k.update(dt);
+    if (k.swishT > 0) k.swishT -= dt;
+    const kp = k.pos();
+    if (k.swishT <= 0 && dist(cart.x, cart.y, kp.x, kp.y) < 130) {
+      k.swishT = 0.8; // a blade passing close sings — once per pass, not per frame
+      audio.knife();
+    }
     if (knifeDanger(k, cart) && !cart.airborne) hitTurkey('knife');
   }
   for (const d of game.doors) {
@@ -237,7 +255,7 @@ function update(dt) {
   // Farmer.
   const farmerSolids = solidsFor(farmer);
   const wasOut = !farmer.entered;
-  farmer.update(dt, cart, farmerSolids, stage.exit, game.stageTime);
+  farmer.update(dt, cart, farmerSolids, stage.exit, game.stageTime, game.effects.clouds, stage);
   if (wasOut && farmer.entered) { setBanner('HERE HE COMES!', '#e05656', 1.2); audio.spotted(); }
   resolveCircleBoxes(farmer, FARMER_R, farmerSolids);
   if (farmer.sawYou) { farmer.sawYou = false; setBanner('SPOTTED!', '#e05656', 1.0); audio.spotted(); }
@@ -252,13 +270,16 @@ function update(dt) {
   if (fd < GRAB_RANGE && farmer.stunT <= 0) {
     game.caughtBy = 'farmer';
     game.state = 'caught';
+    finishRun();
     game.effects.puff(cart.x, cart.y, 'feather', 12);
     audio.caught();
     return;
   }
 
   game.effects.update(dt, farmer);
-  game.score += Math.round(cart.speed * dt * 0.055);
+  // Movement score accrues as a fraction — rounding per frame would make the
+  // score depend on the frame rate (at 60 fps the drip rounds away to zero).
+  game.score += cart.speed * dt * 0.055;
 
   // The door.
   if (isIn(stage.exit, cart)) {
@@ -324,7 +345,7 @@ function stageShot(name) {
     game.cart.panic = 1;
     game.farmer.x = 668; game.farmer.y = 556; game.farmer.heading = -0.5;
     game.farmer.mode = 'chase'; game.farmer.reaching = true;
-    game.ovens[0].t = game.ovens[0].period * 0.56; // glowing, about to blast
+    game.ovens[0].t = game.ovens[0].period * 0.78; // mid-blast: fire in the corridor
     game.ovens[1].t = game.ovens[1].period * 0.1;
     game.score = 1240; game.runTime = 97; game.lives = 3;
     game.introT = 0;
