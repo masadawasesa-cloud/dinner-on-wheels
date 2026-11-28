@@ -9,8 +9,106 @@
 //
 // Speed: slower than a flat-out trolley, faster than a careful one, and he
 // turns tighter than the cart. Pressure comes from geometry, not magic speed.
+//
+// Navigation: he pathfinds to his intent point over a coarse grid (A* over
+// cells whose centres clear every solid by his own radius), re-planning a few
+// times a second and whenever the goal moves. He never teleports and never
+// crosses a wall — and the goal is only ever a point he is fairly allowed:
+// the turkey he can see, or the last place he saw it.
 
-import { clamp, dist, lineOfSight } from './collisions.js';
+import { clamp, dist, lineOfSight, pointInBox } from './collisions.js';
+
+const CELL = 36;
+
+// A* over the stage grid. Returns a list of waypoints (cell centres) from
+// `from` to `to`, or [] when the straight line is already clear / no path.
+export function findPath(solids, worldW, worldH, from, to) {
+  if (lineOfSight(from.x, from.y, to.x, to.y, solids)) return [];
+  const gw = Math.ceil(worldW / CELL), gh = Math.ceil(worldH / CELL);
+  const inflated = solids.map((b) => ({
+    x: b.x - FARMER_R - 2, y: b.y - FARMER_R - 2,
+    w: b.w + (FARMER_R + 2) * 2, h: b.h + (FARMER_R + 2) * 2,
+  }));
+  const walkable = new Uint8Array(gw * gh).fill(1);
+  for (let gy = 0; gy < gh; gy++) {
+    for (let gx = 0; gx < gw; gx++) {
+      const cx = gx * CELL + CELL / 2, cy = gy * CELL + CELL / 2;
+      for (const b of inflated) {
+        if (pointInBox(cx, cy, b)) { walkable[gy * gw + gx] = 0; break; }
+      }
+    }
+  }
+  const cellOf = (p) => ({
+    x: clamp(Math.floor(p.x / CELL), 0, gw - 1),
+    y: clamp(Math.floor(p.y / CELL), 0, gh - 1),
+  });
+  const start = cellOf(from), goal = cellOf(to);
+  walkable[start.y * gw + start.x] = 1;
+  if (!walkable[goal.y * gw + goal.x]) {
+    // Spiral out to the nearest walkable cell for the goal.
+    let found = null;
+    for (let r = 1; r <= 3 && !found; r++) {
+      for (let dy = -r; dy <= r && !found; dy++) {
+        for (let dx = -r; dx <= r; dx++) {
+          const nx = goal.x + dx, ny = goal.y + dy;
+          if (nx < 0 || ny < 0 || nx >= gw || ny >= gh) continue;
+          if (walkable[ny * gw + nx]) { found = { x: nx, y: ny }; break; }
+        }
+      }
+    }
+    if (!found) return [];
+    goal.x = found.x; goal.y = found.y;
+  }
+  const key = (x, y) => y * gw + x;
+  const open = new Map();
+  const came = new Map();
+  const gScore = new Map([[key(start.x, start.y), 0]]);
+  const h = (x, y) => (Math.abs(x - goal.x) + Math.abs(y - goal.y)) * CELL;
+  open.set(key(start.x, start.y), h(start.x, start.y));
+  const DIRS = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, 1.41], [1, -1, 1.41], [-1, 1, 1.41], [-1, -1, 1.41]];
+  let endKey = null;
+  while (open.size) {
+    let curKey = null, curF = Infinity;
+    for (const [k, f] of open) if (f < curF) { curF = f; curKey = k; }
+    open.delete(curKey);
+    const cx = curKey % gw, cy = Math.floor(curKey / gw);
+    if (cx === goal.x && cy === goal.y) { endKey = curKey; break; }
+    for (const [dx, dy, cost] of DIRS) {
+      const nx = cx + dx, ny = cy + dy;
+      if (nx < 0 || ny < 0 || nx >= gw || ny >= gh) continue;
+      if (!walkable[key(nx, ny)]) continue;
+      if (dx !== 0 && dy !== 0 && (!walkable[key(cx + dx, cy)] || !walkable[key(cx, cy + dy)])) continue; // no corner cutting
+      const nk = key(nx, ny);
+      const ng = (gScore.get(curKey) ?? Infinity) + cost * CELL;
+      if (ng < (gScore.get(nk) ?? Infinity)) {
+        gScore.set(nk, ng);
+        came.set(nk, curKey);
+        open.set(nk, ng + h(nx, ny));
+      }
+    }
+  }
+  if (endKey === null) return [];
+  const cells = [];
+  let k = endKey;
+  while (k !== undefined) {
+    cells.push({ x: (k % gw) * CELL + CELL / 2, y: Math.floor(k / gw) * CELL + CELL / 2 });
+    k = came.get(k);
+  }
+  cells.reverse();
+  cells.shift(); // the cell he is standing in
+  // Finish exactly on the goal point, not just its cell centre.
+  cells.push({ x: to.x, y: to.y });
+  return cells;
+}
+
+// Distance from a point to a segment — used for flour clouds blocking sight.
+function segmentPointDist(px, py, ax, ay, bx, by) {
+  const dx = bx - ax, dy = by - ay;
+  const len2 = dx * dx + dy * dy;
+  let t = len2 > 0 ? ((px - ax) * dx + (py - ay) * dy) / len2 : 0;
+  t = clamp(t, 0, 1);
+  return dist(px, py, ax + dx * t, ay + dy * t);
+}
 
 export const FARMER_R = 24;
 const SEE_RANGE = 460;
@@ -36,6 +134,11 @@ export class Farmer {
     this.patrolIdx = 0;
     this.delayT = 0;               // head start: he bursts in when this runs out
     this.entered = true;           // set false while delayed, for the banner
+    this.path = [];                // current A* waypoints toward the intent
+    this.pathGoal = null;          // the intent point the path was built for
+    this.pathT = 0;                // replan cadence timer
+    this.stuckT = 0;               // progress watchdog timer
+    this.sampleX = x; this.sampleY = y;
   }
 
   get speedNow() {
@@ -51,7 +154,7 @@ export class Farmer {
     this.stunT = Math.max(this.stunT, seconds);
   }
 
-  update(dt, cart, solids, exit, time) {
+  update(dt, cart, solids, exit, time, clouds = [], world = { w: 1760, h: 990 }) {
     if (this.delayT > 0) {
       this.delayT -= dt;
       if (this.delayT <= 0) this.entered = true;
@@ -65,7 +168,10 @@ export class Farmer {
     }
 
     const d = dist(this.x, this.y, cart.x, cart.y);
-    const visible = d < SEE_RANGE && lineOfSight(this.x, this.y, cart.x, cart.y, solids) && !cart.hiddenByFlour;
+    // Sight is blocked by walls — and by a flour cloud anywhere along the
+    // line between his eyes and the turkey, not only around the turkey.
+    const flourBlocks = clouds.some((c) => segmentPointDist(c.x, c.y, this.x, this.y, cart.x, cart.y) < c.r * 0.85);
+    const visible = d < SEE_RANGE && lineOfSight(this.x, this.y, cart.x, cart.y, solids) && !cart.hiddenByFlour && !flourBlocks;
 
     if (visible) {
       if (!this.sawYou && this.mode !== 'chase') this.sawYou = true;
@@ -113,7 +219,18 @@ export class Farmer {
     }
 
     if (target) {
-      const ang = Math.atan2(target.y - this.y, target.x - this.x);
+      // Follow the A* path to the intent point; replan on a cadence, when
+      // the goal has moved, or when the watchdog smells a standstill.
+      this.pathT -= dt;
+      const goalMoved = !this.pathGoal || dist(target.x, target.y, this.pathGoal.x, this.pathGoal.y) > 70;
+      if (goalMoved || this.pathT <= 0) {
+        this.path = findPath(solids, world.w, world.h, this, target);
+        this.pathGoal = { x: target.x, y: target.y };
+        this.pathT = 0.5;
+      }
+      while (this.path.length && dist(this.x, this.y, this.path[0].x, this.path[0].y) < 20) this.path.shift();
+      const steer = this.path.length ? this.path[0] : target;
+      const ang = Math.atan2(steer.y - this.y, steer.x - this.x);
       let diff = ang - this.heading;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
@@ -122,6 +239,16 @@ export class Farmer {
       this.x += Math.cos(this.heading) * sp * dt;
       this.y += Math.sin(this.heading) * sp * dt;
       this.walkPhase += dt * (4 + sp * 0.03);
+
+      // Stuck watchdog: trying to move but barely moving — drop the path
+      // and replan from here on the next frame.
+      this.stuckT += dt;
+      if (this.stuckT > 0.7) {
+        const moved = dist(this.x, this.y, this.sampleX, this.sampleY);
+        if (moved < 10 && sp > 0) { this.path = []; this.pathT = 0; }
+        this.stuckT = 0;
+        this.sampleX = this.x; this.sampleY = this.y;
+      }
     }
 
     this.reaching = d < REACH_RANGE && visible;
