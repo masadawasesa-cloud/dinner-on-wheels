@@ -48,7 +48,7 @@ export function lineOfSight(ax, ay, bx, by, boxes) {
   return true;
 }
 
-function segmentHitsBox(x1, y1, x2, y2, b) {
+export function segmentHitsBox(x1, y1, x2, y2, b) {
   // Slab test against the box.
   const dx = x2 - x1, dy = y2 - y1;
   let t0 = 0, t1 = 1;
