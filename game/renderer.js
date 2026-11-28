@@ -573,7 +573,7 @@ export function drawFarmer(g, farmer, time) {
   if (farmer.reaching) {
     g.fillStyle = PAL.cranberry;
     g.font = 'bold 13px Georgia, serif'; g.textAlign = 'center';
-    g.fillText('GOT YOU!', farmer.x, farmer.y - 48);
+    g.fillText('ALMOST GOT YOU!', farmer.x, farmer.y - 48);
   }
 }
 
